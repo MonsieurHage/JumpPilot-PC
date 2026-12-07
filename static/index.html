@@ -27,6 +27,12 @@
   #view .sub { margin-top:6px; font-size:12px; color:var(--muted); letter-spacing:2px; }
   #view .keys { margin-top:28px; display:flex; gap:6px; flex-wrap:wrap; justify-content:center; max-width:420px; }
   .kbd { padding:4px 10px; border:1px solid var(--accent); border-radius:4px; font-size:11px; background:rgba(0,255,157,.08); color:var(--accent); }
+  #video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; display:none; }
+  #overlay { position:relative; z-index:2; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px; }
+  #video.on + #overlay .reticle, #video.on + #overlay .title { display:none; }
+  #video.on + #overlay { position:absolute; left:12px; bottom:12px; top:auto; transform:none; align-items:flex-start; padding:8px 10px; background:rgba(0,0,0,.45); border:1px solid var(--border); border-radius:8px; }
+  #video.on + #overlay .keys { margin-top:8px; }
+  #videoStatus { margin-top:8px; font-size:12px; color:var(--warn); letter-spacing:1px; }
 
   /* Panneau droit futuriste */
   #panel { padding:14px; background:linear-gradient(180deg, var(--panel) 0%, var(--panel2) 100%); border-left:1px solid var(--border); display:flex; flex-direction:column; gap:10px; box-shadow:-4px 0 24px rgba(0,255,157,.08); }
@@ -69,15 +75,19 @@
 <body>
 <div id="app">
   <div id="view">
-    <div class="reticle"><div class="h"></div><div class="v"></div></div>
-    <div class="title">Jump Pilot PC</div>
-    <div class="sub">PARROT JUMPING SUMO — CONTRÔLEUR TACTIQUE</div>
-    <div class="keys">
-      <span class="kbd">Z</span><span class="kbd">↑</span> avancer ·
-      <span class="kbd">S</span><span class="kbd">↓</span> reculer ·
-      <span class="kbd">Q</span><span class="kbd">←</span> gauche ·
-      <span class="kbd">D</span><span class="kbd">→</span> droite ·
-      <span class="kbd">Espace</span> stop
+    <img id="video" alt="Flux vidéo du robot">
+    <div id="overlay">
+      <div class="reticle"><div class="h"></div><div class="v"></div></div>
+      <div class="title">Jump Pilot PC</div>
+      <div class="sub">PARROT JUMPING SUMO — CONTRÔLEUR TACTIQUE</div>
+      <div id="videoStatus">Caméra : en attente d'image (le firmware 1.0.101 n'envoie souvent pas de vidéo au PC)</div>
+      <div class="keys">
+        <span class="kbd">Z</span><span class="kbd">↑</span> avancer ·
+        <span class="kbd">S</span><span class="kbd">↓</span> reculer ·
+        <span class="kbd">Q</span><span class="kbd">←</span> gauche ·
+        <span class="kbd">D</span><span class="kbd">→</span> droite ·
+        <span class="kbd">Espace</span> stop
+      </div>
     </div>
   </div>
   <div id="panel">
@@ -228,6 +238,26 @@ async function updateStatus(){
 }
 setInterval(updateStatus, 2000);
 updateStatus();
+
+const video = document.getElementById('video');
+const videoStatus = document.getElementById('videoStatus');
+let hadVideo = false;
+function startVideo(){
+  video.onload = () => {
+    hadVideo = true;
+    video.classList.add('on');
+    videoStatus.textContent = 'Caméra : flux reçu';
+    videoStatus.style.color = 'var(--accent)';
+  };
+  video.onerror = () => {
+    video.classList.remove('on');
+    videoStatus.textContent = hadVideo ? 'Caméra : flux interrompu, reconnexion…' : 'Caméra : en attente d\'image (le firmware 1.0.101 n\'envoie souvent pas de vidéo au PC)';
+    videoStatus.style.color = 'var(--warn)';
+    setTimeout(()=>{ video.src = '/api/video?ts=' + Date.now(); }, 1500);
+  };
+  video.src = '/api/video?ts=' + Date.now();
+}
+startVideo();
 log('Jump Pilot PC prêt. Connecte-toi au Wi-Fi du robot puis clique Connecter.','info');
 </script>
 </body>

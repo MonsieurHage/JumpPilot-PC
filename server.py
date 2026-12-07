@@ -10,7 +10,7 @@ def logmsg(m):
     logging.info(m)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from jumpsumo import JumpSumo
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 
 app = Flask(__name__, static_folder="static")
 
@@ -82,6 +82,19 @@ def api_connect():
     global last_error
     ok = connect_robot()
     return jsonify({"connected": ok, "error": last_error})
+
+@app.route("/api/video")
+def api_video():
+    def gen():
+        last = 0.0
+        while True:
+            frame, ts = (robot.get_frame() if robot is not None else (None, 0.0))
+            if frame and ts != last:
+                last = ts
+                yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
+            time.sleep(0.04)
+    return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
 
 @app.route("/api/cmd", methods=["POST"])
 def api_cmd():

@@ -89,13 +89,69 @@ def parse_discovery(text):
     return port, fs, mx
 
 
+class VideoAssembler:
+    """Reassembles ARStream MJPEG fragments (buffer 125) into JPEG frames."""
+
+    def __init__(self, fragment_size=65000, max_frags=4):
+        self.fragment_size = int(fragment_size)
+        self.max_frags = int(max_frags)
+        self.buf = bytearray(self.fragment_size * self.max_frags)
+        self.received = [False] * 128
+        self.frame_number = 0
+        self.count = 0
+        self.active = False
+        self.length = 0
+        self.delivered = False
+
+    def feed(self, p):
+        if not p or len(p) < 6:
+            return None
+        number = rd16(p)
+        idx = p[3]
+        count = p[4]
+        payload = p[5:]
+        if count < 1 or count > 128 or idx >= count or count > self.max_frags:
+            return None
+        if len(payload) > self.fragment_size:
+            return None
+        if idx + 1 < count and len(payload) != self.fragment_size:
+            return None
+        if (not self.active) or number != self.frame_number:
+            # Discard delayed fragments (including wraparound).
+            if self.active and ((self.frame_number - number) & 0xffff) <= 10:
+                return None
+            self.frame_number = number
+            self.count = count
+            self.active = True
+            self.length = 0
+            self.delivered = False
+            for i in range(128):
+                self.received[i] = False
+        if self.count != count or self.delivered or self.received[idx]:
+            return None
+        start = idx * self.fragment_size
+        self.buf[start:start + len(payload)] = payload
+        self.received[idx] = True
+        if idx + 1 == count:
+            self.length = start + len(payload)
+        for i in range(count):
+            if not self.received[i]:
+                return None
+        self.delivered = True
+        frame = bytes(self.buf[:self.length])
+        if len(frame) < 4 or frame[:2] != b'\xff\xd8' or frame[-2:] != b'\xff\xd9':
+            return None
+        return frame
+
+
 class JumpSumo:
-    def __init__(self, host='192.168.2.1', discovery_port=44444, on_state=None, on_battery=None, on_alert=None):
+    def __init__(self, host='192.168.2.1', discovery_port=44444, on_state=None, on_battery=None, on_alert=None, on_video=None):
         self.host = host
         self.discovery_port = discovery_port
         self.on_state = on_state
         self.on_battery = on_battery
         self.on_alert = on_alert
+        self.on_video = on_video
         self.lock = threading.Lock()
         self.stop = False
         self.connected = False
@@ -118,6 +174,9 @@ class JumpSumo:
         self.sequences = [0]*256
         self.seen = [False]*256
         self.last_seq = [0]*256
+        self._frame_lock = threading.Lock()
+        self._frame = None
+        self._frame_time = 0.0
 
     def now(self):
         return time.monotonic()
@@ -205,6 +264,20 @@ class JumpSumo:
     def _alert(self, v):
         if self.on_alert: self.on_alert(v)
 
+    def _publish_frame(self, frame):
+        with self._frame_lock:
+            self._frame = frame
+            self._frame_time = time.monotonic()
+        if self.on_video:
+            try:
+                self.on_video(frame)
+            except Exception:
+                pass
+
+    def get_frame(self):
+        with self._frame_lock:
+            return self._frame, self._frame_time
+
     def _discover(self, d2c_port):
         import socket as s
         # Exact payload of the iOS Jump Pilot client (JPClient.c) first:
@@ -287,6 +360,7 @@ class JumpSumo:
         c2d_port, fs, mx = res
         self.dest_port = c2d_port
         dest = (self.host, c2d_port)
+        video = VideoAssembler(fs, mx)
         # The drone accepts the discovery over TCP but this firmware never sends
         # telemetry back. Consider it connected as soon as discovery succeeds,
         # otherwise the web UI would wait forever for a packet.
@@ -396,7 +470,9 @@ class JumpSumo:
                         transmit(2, 1, fdata)
                         continue
                     if buf == 125:
-                        # video fragment - skip (no video handling)
+                        frame = video.feed(fdata)
+                        if frame:
+                            self._publish_frame(frame)
                         continue
                     # Navdata / events arrive on buffers 126 and 127 (node-sumo
                     # logic). Battery is Common.CommonState.BatteryStateChanged.
