@@ -57,8 +57,8 @@ def connect_robot():
         connected = False
         battery = -1
         last_error = ""
-robot = JumpSumo(host=os.environ.get("DRONE_IP", "192.168.2.1"), discovery_port=int(os.environ.get("DRONE_PORT", "44444")),
-                on_state=on_state, on_battery=on_battery, on_alert=on_alert)
+    robot = JumpSumo(host=os.environ.get("DRONE_IP", "192.168.2.1"), discovery_port=int(os.environ.get("DRONE_PORT", "44444")),
+                     on_state=on_state, on_battery=on_battery, on_alert=on_alert)
     robot.connect()
     # wait up to 12s
     for _ in range(60):
@@ -94,26 +94,34 @@ def api_cmd():
         return jsonify({"ok": False, "error": "not connected"}), 400
     try:
         if action == "forward":
+            robot.arm(True)
             robot.drive(speed, 0)
         elif action == "backward":
+            robot.arm(True)
             robot.drive(-speed, 0)
         elif action == "left":
+            robot.arm(True)
             robot.drive(0, -speed)
         elif action == "right":
+            robot.arm(True)
             robot.drive(0, speed)
         elif action == "stop":
             robot.halt()
             robot.drive(0, 0)
         elif action == "highJump":
-            robot.jump(True)
+            robot.arm(True)
+            if robot.jump(True) != 0:
+                return jsonify({"ok": False, "error": "saut refusé (robot non armé ou délai de 3 s)"}), 400
         elif action == "longJump":
-            robot.jump(False)
-        elif action == "postureJumper":
-            robot.arm(True); posture = "jumper"
-        elif action == "postureKicker":
-            posture = "kicker"
-        elif action == "postureStanding":
-            posture = "standing"
+            robot.arm(True)
+            if robot.jump(False) != 0:
+                return jsonify({"ok": False, "error": "saut refusé (robot non armé ou délai de 3 s)"}), 400
+        elif action in ("postureJumper", "postureKicker", "postureStanding"):
+            name = {"postureJumper": "jumper", "postureKicker": "kicker",
+                    "postureStanding": "standing"}[action]
+            if robot.posture(name) != 0:
+                return jsonify({"ok": False, "error": "posture impossible"}), 400
+            posture = name
         else:
             return jsonify({"ok": False, "error": "unknown action"}), 400
         return jsonify({"ok": True})

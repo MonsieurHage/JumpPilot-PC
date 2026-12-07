@@ -154,17 +154,33 @@ async function send(action, sp){
   } catch(e){ log('net err: '+e,'err'); }
 }
 
+// Le robot exige un flux de commandes continu : on répète l'ordre tant que
+// la touche / le bouton est maintenu (le firmware coupe le moteur après 350 ms).
+let driveTimer = null, driveAction = null;
+function startDrive(action){
+  if(driveAction === action && driveTimer) return;
+  stopDrive(false);
+  driveAction = action;
+  send(action);
+  driveTimer = setInterval(()=>send(action), 120);
+}
+function stopDrive(doStop=true){
+  if(driveTimer){ clearInterval(driveTimer); driveTimer = null; }
+  driveAction = null;
+  if(doStop) send('stop');
+}
+
 function handleKey(e, down){
   const k = e.key.toLowerCase();
   if(k===' '){ if(down) send('stop'); e.preventDefault(); return; }
   if(keys[k]){
     e.preventDefault();
     if(down){
-      if(!held.has(k)){ held.add(k); send(keys[k]); pressVisual(keys[k], true); }
+      if(!held.has(k)){ held.add(k); startDrive(keys[k]); pressVisual(keys[k], true); }
     } else {
       held.delete(k);
       pressVisual(keys[k], false);
-      if(![...held].some(x=>keys[x])) send('stop');
+      if(![...held].some(x=>keys[x])) stopDrive();
     }
   }
   if(k==='j' && down) send('highJump');
@@ -181,8 +197,9 @@ window.addEventListener('keyup', e=>handleKey(e,false));
 // boutons souris : effet enfoncé
 document.querySelectorAll('button[data-action]').forEach(b=>{
   const a=b.dataset.action;
-  const down=()=>{ b.classList.add('pressed'); send(a); };
-  const up=()=>{ b.classList.remove('pressed'); };
+  const isDrive = !!keyBtnMap[a];
+  const down=()=>{ b.classList.add('pressed'); if(isDrive) startDrive(a); else send(a); };
+  const up=()=>{ b.classList.remove('pressed'); if(isDrive) stopDrive(); };
   b.addEventListener('mousedown', down);
   b.addEventListener('mouseup', up);
   b.addEventListener('mouseleave', up);

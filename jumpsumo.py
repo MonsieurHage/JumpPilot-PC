@@ -16,7 +16,14 @@ def encode_frame(out_type, buffer, seq, data):
     out[0] = out_type
     out[1] = buffer
     out[2] = seq
-    wr32(out[3:], n + 7)  # size field at offset 3
+    # The 4-byte little-endian size must include the 7-byte header.
+    # NOTE: writing into a bytearray slice would only modify a copy, so the
+    # four bytes are set explicitly here.
+    total = n + 7
+    out[3] = total & 0xff
+    out[4] = (total >> 8) & 0xff
+    out[5] = (total >> 16) & 0xff
+    out[6] = (total >> 24) & 0xff
     out[7:7+n] = data
     return bytes(out)
 
@@ -178,6 +185,17 @@ class JumpSumo:
             self.speed = 0; self.turn = 0; self.input_time = t
             return 0
 
+    # JumpingSumo.Piloting.Posture (projet 3, classe 0, commande 1), arg u32
+    POSTURES = {"standing": 0, "jumper": 1, "kicker": 2}
+
+    def posture(self, name):
+        value = self.POSTURES.get(name)
+        with self.lock:
+            if not self.connected or value is None:
+                return -1
+            self.q.append((make_command(3, 0, 1, struct.pack('<I', value)), 0))
+            return 0
+
     def _state(self, value, msg):
         if self.on_state: self.on_state(value, msg)
 
@@ -189,48 +207,63 @@ class JumpSumo:
 
     def _discover(self, d2c_port):
         import socket as s
-        fd = s.socket(s.AF_INET, s.SOCK_STREAM)
-        fd.settimeout(9.0)
-        try:
-            fd.connect((self.host, self.discovery_port))
-        except Exception as e:
-            msg = "TCP connect failed: %r" % e
-            print(msg, flush=True)
-            logging.info(msg) if False else None
-            return None, msg
-        req = ('{"d2c_port":%d,"controller_type":"PC","controller_name":"Jump Pilot PC"}\x00' % d2c_port).encode()
-        try:
-            fd.sendall(req)
-        except Exception as e:
-            fd.close(); return None, "send failed: %r" % e
-        # receive
-        data = b''
-        deadline = time.time() + 9.0
-        result = None
-        while time.time() < deadline:
+        # Exact payload of the iOS Jump Pilot client (JPClient.c) first:
+        # integer d2c_port, controller_type "iPhone" and a terminating NUL.
+        # Fallbacks cover older firmwares that expect a string / no NUL.
+        payloads = [
+            ("{\"d2c_port\":%d,\"controller_type\":\"iPhone\",\"controller_name\":\"Jump Pilot\"}" % d2c_port).encode("utf-8") + b"\x00",
+            json.dumps({
+                "controller_type": "computer",
+                "controller_name": "Jump Pilot PC",
+                "d2c_port": str(d2c_port),
+            }).encode("utf-8"),
+            ("{\"d2c_port\":%d,\"controller_type\":\"computer\",\"controller_name\":\"Jump Pilot PC\"}" % d2c_port).encode("utf-8"),
+        ]
+        last = "pas de réponse du drone"
+        for attempt in range(3):
+            if attempt:
+                time.sleep(0.7)
+            if self.stop:
+                return None, "connexion annulée"
+            req = payloads[attempt % len(payloads)]
+            fd = s.socket(s.AF_INET, s.SOCK_STREAM)
+            fd.settimeout(3.0)
             try:
-                fd.settimeout(max(0.1, deadline-time.time()))
-                chunk = fd.recv(4096)
-                if not chunk:
-                    break
-                data += chunk
-                print("DISCOVERY RAW:", repr(data[:500]), flush=True)
+                fd.connect((self.host, self.discovery_port))
+                fd.sendall(req)
+                data = b""
+                deadline = time.time() + 3.0
+                while time.time() < deadline:
+                    try:
+                        fd.settimeout(max(0.1, deadline - time.time()))
+                        chunk = fd.recv(4096)
+                    except socket.timeout:
+                        break
+                    except Exception as e:
+                        last = "réception échouée: %r" % e
+                        break
+                    if not chunk:
+                        last = "le drone a fermé la connexion (un autre pilote est peut-être encore connecté)"
+                        break
+                    data += chunk
+                    if b"\x00" in data:
+                        break
+                    res = parse_discovery(data)
+                    if res is not None:
+                        return res, None
                 res = parse_discovery(data)
                 if res is not None:
-                    result = res; break
-                if b'\x00' in data:
-                    break
-            except socket.timeout:
-                break
+                    return res, None
+                if data:
+                    last = "réponse invalide: %r" % data[:300]
             except Exception as e:
-                print("recv exc:", repr(e), flush=True)
-                break
-        fd.close()
-        if result is None:
-            result = parse_discovery(data)
-        if result is None:
-            return None, "no valid discovery response; raw=%r" % (data[:300],)
-        return result, None
+                last = "découverte échouée: %r" % e
+            finally:
+                try:
+                    fd.close()
+                except Exception:
+                    pass
+        return None, last
 
     def _run(self):
         self._state(1, "Connexion au drone.")
@@ -249,14 +282,19 @@ class JumpSumo:
         if self.stop:
             self._cleanup(fd); return
         if res is None:
-            self._state(3, "Drone inaccessible. Vérifiez son Wi-Fi puis réessayez.")
+            self._state(3, "Drone muet à la découverte : fermez FreeFlight sur le téléphone, redémarrez le robot, puis réessayez.")
             self._cleanup(fd); return
         c2d_port, fs, mx = res
         self.dest_port = c2d_port
         dest = (self.host, c2d_port)
+        # The drone accepts the discovery over TCP but this firmware never sends
+        # telemetry back. Consider it connected as soon as discovery succeeds,
+        # otherwise the web UI would wait forever for a packet.
+        with self.lock:
+            self.connected = True
+        self._state(2, "Connecté (télémétrie non disponible sur ce firmware)")
         # init commands
         with self.lock:
-            self.connected = False
             self.q = []
             self.q.append((make_command(0,2,0,b''), 0))  # Common.Settings.AllSettings
             self.q.append((make_command(0,4,0,b''), 0))  # Common.Common.AllStates
@@ -296,12 +334,15 @@ class JumpSumo:
                     cmd = self.q.pop(0)
             if halt and pending is not None and pending[1]:
                 pending = None
-            # PCMD
-            if armed and (t - self.input_time <= 0.350):
-                if t - last_pcmd >= 0.05 or halt:
+            # Like the iOS client, keep a PCMD stream running at 20 Hz even when
+            # disarmed (zero values): the robot needs this continuous stream.
+            if (t - last_pcmd >= 0.05) or halt:
+                if armed and (t - self.input_time <= 0.350):
                     pcmd = make_pcmd(speed, turn)
-                    transmit(2, 10, pcmd)
-                    last_pcmd = t
+                else:
+                    pcmd = make_pcmd(0, 0)
+                transmit(2, 10, pcmd)
+                last_pcmd = t
             # command queue
             if pending is None and cmd is not None:
                 cbytes, caction = cmd
@@ -341,7 +382,7 @@ class JumpSumo:
                     active = True
                     with self.lock:
                         self.connected = True
-                    self._state(2, "Connecté à commandes désactivées")
+                    self._state(2, "Connecté")
                 for (ftype, buf, seq, fdata) in frames:
                     if ftype == 4 and buf < 128:
                         # ACK
@@ -357,35 +398,21 @@ class JumpSumo:
                     if buf == 125:
                         # video fragment - skip (no video handling)
                         continue
-                    if buf in (126, 127):
+                    # Navdata / events arrive on buffers 126 and 127 (node-sumo
+                    # logic). Battery is Common.CommonState.BatteryStateChanged.
+                    if buf not in (126, 127):
                         continue
-                    # buffer 126/127 handled above; process others
-                    # battery / alert handling for buffer 0? Actually battery comes in frames with buffer != 126/127
-                    # The C code checks frame.buffer != 126 && !=127 then processes battery/alert.
-                    # But we already continued for 126/127. For other buffers, process:
-                    if len(fdata) >= 5 and fdata[0] == 0 and fdata[1] == 5:
-                        try:
-                            bat = fdata[4]
-                            if bat <= 100:
-                                self._battery(bat)
-                        except Exception:
-                            pass
-                    if len(fdata) >= 8 and fdata[0] == 3 and fdata[1] == 1:
-                        try:
-                            import struct as st
-                            alert = st.unpack('<I', fdata[4:8])[0]
-                            self._alert(alert)
-                            if alert == 1:
-                                self.halt()
-                        except Exception:
-                            pass
-                    if len(fdata) >= 8 and fdata[0] == 3 and fdata[1] == 3:
-                        try:
-                            val = rd32(fdata[4:8])
-                            if val:
-                                self._state(1, "Mécanisme de saut bloqué ou trop chaud.")
-                        except Exception:
-                            pass
+                    if len(fdata) >= 5 and fdata[0] == 0 and fdata[1] == 5 and rd16(fdata[2:4]) == 1:
+                        bat = fdata[4]
+                        if bat <= 100:
+                            self._battery(bat)
+                    if len(fdata) >= 8 and fdata[0] == 3 and fdata[1] == 1 and rd16(fdata[2:4]) == 1:
+                        alert = rd32(fdata[4:8])
+                        self._alert(alert)
+                        if alert == 1:
+                            self.halt()
+                    if len(fdata) >= 8 and fdata[0] == 3 and fdata[1] == 3 and rd16(fdata[2:4]) == 2 and rd32(fdata[4:8]):
+                        self._state(1, "Mécanisme de saut bloqué ou trop chaud.")
                 batch += 1
             # watchdog
             if time.monotonic() - last_recv > 3.0 and active:
