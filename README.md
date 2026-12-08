@@ -36,6 +36,22 @@ Le son du robot est **coupé par défaut** à la connexion (`AudioSettings.Maste
 - Bouton **« Bip »** : monte brièvement le volume, joue une courte animation sonore,
   puis recoupe le son (sauf si le son a été activé).
 
+## Lancer l'interface (serveur en mémoire)
+Double-cliquer sur **`JumpPilot.vbs`** :
+- démarre le serveur Python en arrière-plan, **sans fenêtre** et sans rien installer (`pythonw -B`, tout en mémoire) ;
+- ouvre automatiquement **http://127.0.0.1:8000** dans le navigateur par défaut.
+
+Si le serveur tourne déjà, il réutilise l'instance existante.
+
+## Accès depuis un téléphone / autre appareil
+Le serveur écoute sur toutes les interfaces (`0.0.0.0`) et affiche ses adresses
+dans le panneau (« Accès : … ») et au démarrage. Avec le PC connecté au Wi-Fi du
+robot, l'adresse est en général **http://192.168.2.2:8000**.
+
+> Windows Defender pare-feu peut bloquer les connexions entrantes venant d'un
+> autre appareil. Sans droits administrateur, il n'est pas possible d'ajouter la
+> règle d'autorisation : dans ce cas, l'accès reste limité à ce PC.
+
 ## Hébergement sur GitHub Pages
 L'interface seule (`static/index.html`) peut être hébergée sur GitHub Pages,
 mais le pilotage réel nécessite le serveur Python local (pont vers le robot).

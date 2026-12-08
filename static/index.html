@@ -43,6 +43,7 @@
   .dot.on { background:var(--accent); box-shadow:0 0 10px var(--accent); }
   .dot.err { background:var(--danger); box-shadow:0 0 10px var(--danger); }
   .bat { margin-left:auto; color:var(--accent2); }
+  .lan { font-size:10px; color:var(--muted); letter-spacing:.5px; padding:0 2px; word-break:break-all; }
 
   .btn { padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:linear-gradient(180deg,#142030,#0a121c); color:var(--text); cursor:pointer; font-weight:600; font-size:13px; letter-spacing:1px; text-transform:uppercase; transition:all .08s; position:relative; overflow:hidden; }
   .btn:hover { border-color:var(--accent); color:var(--accent); box-shadow:0 0 12px rgba(0,255,157,.25); }
@@ -97,6 +98,7 @@
       <span id="statusText">Déconnecté</span>
       <span class="bat">BAT <b id="bat">-</b>%</span>
     </div>
+    <div class="lan" id="lan"></div>
     <div class="row">
       <button id="btnConnect" class="btn primary" style="flex:1">Connecter</button>
     </div>
@@ -266,6 +268,7 @@ async function updateStatus(){
     $('#statusText').textContent = j.connected?'Connecté':'Déconnecté';
     $('#bat').textContent = (j.battery>=0? j.battery : '-');
     if(typeof j.sound === 'boolean' && j.sound !== soundOn){ soundOn = j.sound; refreshSoundButton(); }
+    if(Array.isArray(j.urls) && j.urls.length){ $('#lan').textContent = 'Accès : ' + j.urls.join('  ·  '); }
   }catch(e){}
 }
 setInterval(updateStatus, 2000);

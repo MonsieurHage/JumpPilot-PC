@@ -2,7 +2,7 @@
 Pilote le robot via le module Python pur jumpsumo (protocole Parrot ARSDK).
 Aucun compilateur natif requis.
 """
-import os, sys, time, threading, logging
+import os, sys, time, threading, logging, re, socket, subprocess
 logging.basicConfig(filename=os.path.join(os.path.dirname(os.path.abspath(__file__)), "jump_pilot.log"),
                     level=logging.INFO, format="%(asctime)s %(message)s")
 def logmsg(m):
@@ -13,6 +13,38 @@ from jumpsumo import JumpSumo
 from flask import Flask, request, jsonify, send_from_directory, Response
 
 app = Flask(__name__, static_folder="static")
+
+PORT = int(os.environ.get("PORT", "8000"))
+HOST = os.environ.get("HOST", "0.0.0.0")
+
+def _ipv4_addresses():
+    """Liste les adresses IPv4 locales (pour afficher l'adresse d'accès)."""
+    ips = []
+    try:
+        out = subprocess.run(["ipconfig"], capture_output=True, text=True,
+                             encoding="oem", errors="replace", timeout=3).stdout
+        for line in out.splitlines():
+            # On ne garde que les lignes d'adresse IPv4 (pas les masques/passerelles).
+            if "ipv4" not in line.lower():
+                continue
+            m = re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", line)
+            if not m:
+                continue
+            ip = m.group(0)
+            if ip.startswith(("127.", "169.254.", "0.")) or ip in ips:
+                continue
+            ips.append(ip)
+    except Exception:
+        pass
+    if not ips:
+        try:
+            ips.append(socket.gethostbyname(socket.gethostname()))
+        except Exception:
+            pass
+    return ips
+
+BASE_URLS = ["http://127.0.0.1:%d" % PORT] + ["http://%s:%d" % (ip, PORT) for ip in _ipv4_addresses()]
+
 
 robot = None
 robot_lock = threading.Lock()
@@ -76,7 +108,8 @@ def index():
 @app.route("/api/status")
 def status():
     return jsonify({"connected": connected, "battery": battery, "posture": posture, "error": last_error,
-                    "sound": bool(robot.sound_on) if robot is not None else False})
+                    "sound": bool(robot.sound_on) if robot is not None else False,
+                    "urls": BASE_URLS})
 
 @app.route("/api/connect", methods=["POST"])
 def api_connect():
@@ -172,5 +205,5 @@ def api_cmd():
 
 if __name__ == "__main__":
     threading.Thread(target=connect_robot, daemon=True).start()
-    logmsg("Jump Pilot PC -> http://127.0.0.1:8000")
-    app.run(host="127.0.0.1", port=8000, debug=False, threaded=True)
+    logmsg("Jump Pilot PC -> " + "  |  ".join(BASE_URLS))
+    app.run(host=HOST, port=PORT, debug=False, threaded=True)
