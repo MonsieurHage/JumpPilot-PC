@@ -45,6 +45,19 @@ def _ipv4_addresses():
 
 BASE_URLS = ["http://127.0.0.1:%d" % PORT] + ["http://%s:%d" % (ip, PORT) for ip in _ipv4_addresses()]
 
+def _tunnel_url():
+    """URL publique ecrite par le lanceur 'partout' (tunnel.txt), si active."""
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tunnel.txt")
+        with open(path, "r", encoding="ascii", errors="replace") as f:
+            url = f.readline().strip()
+        if url.startswith("https://") and len(url) < 200:
+            return url
+    except Exception:
+        pass
+    return None
+
+
 
 robot = None
 robot_lock = threading.Lock()
@@ -109,7 +122,7 @@ def index():
 def status():
     return jsonify({"connected": connected, "battery": battery, "posture": posture, "error": last_error,
                     "sound": bool(robot.sound_on) if robot is not None else False,
-                    "urls": BASE_URLS})
+                    "urls": BASE_URLS, "tunnel": _tunnel_url()})
 
 @app.route("/api/connect", methods=["POST"])
 def api_connect():

@@ -7,6 +7,12 @@ Set-Location $root
 $port = 8000
 $base = "http://127.0.0.1:$port"
 
+# Mode local : on coupe un eventuel tunnel public encore actif.
+Get-Process cloudflared -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -like '*JumpPilot-PC*' } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $root 'tunnel.txt') -Force -ErrorAction SilentlyContinue
+
 function Test-JumpPilot {
     try {
         $r = Invoke-WebRequest "$base/api/status" -UseBasicParsing -TimeoutSec 1

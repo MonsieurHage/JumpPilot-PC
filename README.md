@@ -43,7 +43,23 @@ Double-cliquer sur **`JumpPilot.vbs`** :
 
 Si le serveur tourne déjà, il réutilise l'instance existante.
 
-## Accès depuis un téléphone / autre appareil
+## Accès depuis n'importe quel navigateur (tunnel public)
+Double-cliquer sur **`JumpPilot-Partout.vbs`** :
+- démarre le serveur local en mémoire (comme ci-dessus) ;
+- lance un tunnel **Cloudflare** sortant (aucun port à ouvrir, aucun droit admin) ;
+- ouvre la page locale, **copie l'URL publique dans le presse-papiers** et l'affiche
+  dans le panneau (« Partout : … »).
+
+L'URL a la forme `https://….trycloudflare.com` et fonctionne depuis **n'importe
+quel navigateur / appareil**, y compris hors du réseau local. Elle peut mettre
+20 à 40 secondes à devenir accessible après le démarrage. Elle change à chaque
+lancement et n'est pas protégée par mot de passe : toute personne qui possède le
+lien peut piloter le robot.
+
+Pour arrêter le serveur **et** le tunnel : double-cliquer sur **`Arreter-JumpPilot.vbs`**.
+Le mode local (`JumpPilot.vbs`) coupe automatiquement un tunnel resté actif.
+
+## Accès depuis un téléphone sur le Wi-Fi du robot
 Le serveur écoute sur toutes les interfaces (`0.0.0.0`) et affiche ses adresses
 dans le panneau (« Accès : … ») et au démarrage. Avec le PC connecté au Wi-Fi du
 robot, l'adresse est en général **http://192.168.2.2:8000**.
