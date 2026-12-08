@@ -270,9 +270,11 @@ class JumpSumo:
             return 0
 
     def set_sound(self, on):
-        with self.lock:
-            self.sound_on = bool(on)
-        return self.set_volume(60 if on else 0)
+        r = self.set_volume(60 if on else 0)
+        if r == 0:
+            with self.lock:
+                self.sound_on = bool(on)
+        return r
 
     # Bip à la demande : monte brièvement le volume, joue une petite animation
     # sonore puis recoupe le son (sauf si l'utilisateur a activé le son).
