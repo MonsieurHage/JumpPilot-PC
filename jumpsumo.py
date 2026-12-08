@@ -165,6 +165,8 @@ class JumpSumo:
         self.qlock = threading.Lock()
         self.pending = None  # (bytes, action, time, retries)
         self.last_jump = 0.0
+        self.volume = 0          # 0 = muet
+        self.sound_on = False    # état voulu par l'utilisateur
         self.last_pcmd = 0.0
         self.last_recv = 0.0
         self.thread = None
@@ -188,6 +190,7 @@ class JumpSumo:
         with self.lock:
             self.armed = False; self.speed = 0; self.turn = 0
             self.halt_pending = False; self.critical_battery = False
+            self.volume = 0; self.sound_on = False
             self.q = []
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.started = True
@@ -254,6 +257,46 @@ class JumpSumo:
                 return -1
             self.q.append((make_command(3, 0, 1, struct.pack('<I', value)), 0))
             return 0
+
+    # JumpingSumo.AudioSettings.MasterVolume (projet 3, classe 12, commande 0),
+    # argument u8 de 0 (muet) à 100.
+    def set_volume(self, volume):
+        volume = max(0, min(100, int(volume)))
+        with self.lock:
+            if not self.connected:
+                return -1
+            self.volume = volume
+            self.q.append((make_command(3, 12, 0, bytes([volume])), 0))
+            return 0
+
+    def set_sound(self, on):
+        with self.lock:
+            self.sound_on = bool(on)
+        return self.set_volume(60 if on else 0)
+
+    # Bip à la demande : monte brièvement le volume, joue une petite animation
+    # sonore puis recoupe le son (sauf si l'utilisateur a activé le son).
+    # Animation ids : 2=tap, 4=metronome.
+    def beep(self, animation=2, duration=1.2):
+        with self.lock:
+            if not self.connected:
+                return -1
+            self.volume = 70
+            self.q.append((make_command(3, 12, 0, bytes([70])), 0))
+            self.q.append((make_command(3, 2, 4, bytes([animation])), 0))
+
+        def finish():
+            time.sleep(duration)
+            with self.lock:
+                if not self.connected:
+                    return
+                self.q.append((make_command(3, 2, 4, bytes([0])), 0))  # stop
+                v = 60 if self.sound_on else 0
+                self.volume = v
+                self.q.append((make_command(3, 12, 0, bytes([v])), 0))
+
+        threading.Thread(target=finish, daemon=True).start()
+        return 0
 
     def _state(self, value, msg):
         if self.on_state: self.on_state(value, msg)
@@ -374,6 +417,8 @@ class JumpSumo:
             self.q.append((make_command(0,4,0,b''), 0))  # Common.Common.AllStates
             en = bytes([1])
             self.q.append((make_command(3,18,0,en), 0))  # VideoEnable
+            # Son coupé par défaut : l'utilisateur le réactive à la demande.
+            self.q.append((make_command(3,12,0,bytes([0])), 0))  # MasterVolume(0)
         last_recv = time.monotonic()
         last_pcmd = 0.0
         pending = None  # (bytes, action, t0, retries)

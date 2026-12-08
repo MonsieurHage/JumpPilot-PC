@@ -30,6 +30,12 @@ Puis ouvrir http://127.0.0.1:8000 dans le navigateur.
 - **+ / -** : vitesse ±
 - Relâcher une touche de déplacement envoie STOP.
 
+## Son
+Le son du robot est **coupé par défaut** à la connexion (`AudioSettings.MasterVolume = 0`).
+- Bouton **« Son coupé / Son activé »** : réactive ou recoupe les sons du robot.
+- Bouton **« Bip »** : monte brièvement le volume, joue une courte animation sonore,
+  puis recoupe le son (sauf si le son a été activé).
+
 ## Hébergement sur GitHub Pages
 L'interface seule (`static/index.html`) peut être hébergée sur GitHub Pages,
 mais le pilotage réel nécessite le serveur Python local (pont vers le robot).

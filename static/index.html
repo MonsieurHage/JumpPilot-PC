@@ -121,6 +121,10 @@
       <button class="btn" data-action="postureKicker">Kicker</button>
       <button class="btn" data-action="postureStanding">Standing</button>
     </div>
+    <div class="row">
+      <button class="btn" id="btnSound" style="flex:1">🔇 Son coupé</button>
+      <button class="btn" id="btnBeep">Bip</button>
+    </div>
     <div class="logHeader">
       <span>Journal</span>
       <button class="btn" id="btnClear" style="padding:2px 8px;font-size:10px">Clear</button>
@@ -227,6 +231,33 @@ $('#btnConnect').addEventListener('click', async ()=>{
   updateStatus();
 });
 
+// Son : coupé au démarrage (le serveur envoie aussi volume 0 à la connexion).
+let soundOn = false;
+function refreshSoundButton(){
+  const b = $('#btnSound');
+  b.textContent = soundOn ? '🔊 Son activé' : '🔇 Son coupé';
+  b.classList.toggle('primary', soundOn);
+}
+$('#btnSound').addEventListener('click', async ()=>{
+  const target = !soundOn;
+  try {
+    const r = await fetch('/api/sound',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:target})});
+    const j = await r.json();
+    if(!j.ok){ log('son : '+(j.error||'impossible'),'err'); return; }
+    soundOn = !!j.on;
+    refreshSoundButton();
+    log(soundOn?'son du robot activé':'son du robot coupé','info');
+  } catch(e){ log('erreur réseau: '+e,'err'); }
+});
+$('#btnBeep').addEventListener('click', async ()=>{
+  try {
+    const r = await fetch('/api/beep',{method:'POST'});
+    const j = await r.json();
+    if(!j.ok) log('bip : '+(j.error||'impossible'),'err');
+    else log('bip envoyé','ok');
+  } catch(e){ log('erreur réseau: '+e,'err'); }
+});
+
 async function updateStatus(){
   try{
     const r=await fetch('/api/status'); const j=await r.json();
@@ -234,6 +265,7 @@ async function updateStatus(){
     $('#dot').classList.toggle('err', !j.connected);
     $('#statusText').textContent = j.connected?'Connecté':'Déconnecté';
     $('#bat').textContent = (j.battery>=0? j.battery : '-');
+    if(typeof j.sound === 'boolean' && j.sound !== soundOn){ soundOn = j.sound; refreshSoundButton(); }
   }catch(e){}
 }
 setInterval(updateStatus, 2000);

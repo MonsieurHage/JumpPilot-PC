@@ -75,7 +75,8 @@ def index():
 
 @app.route("/api/status")
 def status():
-    return jsonify({"connected": connected, "battery": battery, "posture": posture, "error": last_error})
+    return jsonify({"connected": connected, "battery": battery, "posture": posture, "error": last_error,
+                    "sound": bool(robot.sound_on) if robot is not None else False})
 
 @app.route("/api/connect", methods=["POST"])
 def api_connect():
@@ -94,6 +95,34 @@ def api_video():
                 yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame + b"\r\n")
             time.sleep(0.04)
     return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.route("/api/sound", methods=["POST"])
+def api_sound():
+    data = request.get_json(silent=True) or {}
+    on = bool(data.get("on", False))
+    if robot is None or not connected:
+        return jsonify({"ok": False, "error": "not connected"}), 400
+    try:
+        if robot.set_sound(on) != 0:
+            return jsonify({"ok": False, "error": "commande audio impossible"}), 400
+        logmsg(f"[sound] {'activé' if on else 'coupé'}")
+        return jsonify({"ok": True, "on": on})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
+@app.route("/api/beep", methods=["POST"])
+def api_beep():
+    if robot is None or not connected:
+        return jsonify({"ok": False, "error": "not connected"}), 400
+    try:
+        if robot.beep() != 0:
+            return jsonify({"ok": False, "error": "bip impossible"}), 400
+        logmsg("[sound] bip")
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/api/cmd", methods=["POST"])
